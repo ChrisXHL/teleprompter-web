@@ -1,0 +1,873 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>提词器 - Teleprompter</title>
+    <style>
+        :root {
+            --bg-color: #0a0a0a;
+            --panel-bg: #1a1a1a;
+            --primary: #00d4aa;
+            --secondary: #333333;
+            --text: #ffffff;
+            --text-muted: #888888;
+            --radius: 8px;
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: system-ui, -apple-system, sans-serif;
+            background: var(--bg-color);
+            color: var(--text);
+            height: 100vh;
+            overflow: hidden;
+        }
+
+        .control-panel {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            background: var(--panel-bg);
+            padding: 12px 16px;
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 12px;
+            z-index: 100;
+            border-bottom: 1px solid var(--secondary);
+        }
+
+        .control-group {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .control-group.text-input {
+            flex: 1;
+            min-width: 200px;
+        }
+
+        textarea {
+            width: 100%;
+            height: 60px;
+            background: var(--bg-color);
+            border: 1px solid var(--secondary);
+            border-radius: var(--radius);
+            color: var(--text);
+            padding: 8px 12px;
+            font-size: 14px;
+            resize: none;
+            font-family: inherit;
+        }
+
+        textarea:focus {
+            outline: none;
+            border-color: var(--primary);
+        }
+
+        textarea::placeholder {
+            color: var(--text-muted);
+        }
+
+        .btn {
+            background: var(--secondary);
+            border: none;
+            color: var(--text);
+            padding: 8px 16px;
+            border-radius: var(--radius);
+            cursor: pointer;
+            font-size: 14px;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            transition: all 0.2s ease;
+            white-space: nowrap;
+        }
+
+        .btn:hover {
+            filter: brightness(1.2);
+        }
+
+        .btn.primary {
+            background: var(--primary);
+            color: #000;
+            font-weight: 600;
+        }
+
+        .btn.recording {
+            background: #ff4757;
+            color: #fff;
+        }
+
+        .btn.active {
+            background: var(--primary);
+            color: #000;
+        }
+
+        .btn:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+
+        .slider-container {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .slider-container label {
+            font-size: 12px;
+            color: var(--text-muted);
+            white-space: nowrap;
+        }
+
+        .slider-container input[type="range"] {
+            width: 80px;
+            height: 4px;
+            -webkit-appearance: none;
+            background: var(--secondary);
+            border-radius: 2px;
+            cursor: pointer;
+        }
+
+        .slider-container input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            width: 14px;
+            height: 14px;
+            background: var(--primary);
+            border-radius: 50%;
+            cursor: pointer;
+        }
+
+        .slider-value {
+            font-size: 12px;
+            color: var(--primary);
+            min-width: 30px;
+            text-align: center;
+        }
+
+        .toggle {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            cursor: pointer;
+        }
+
+        .toggle-switch {
+            width: 40px;
+            height: 20px;
+            background: var(--secondary);
+            border-radius: 10px;
+            position: relative;
+            transition: all 0.2s ease;
+        }
+
+        .toggle-switch::after {
+            content: '';
+            position: absolute;
+            width: 16px;
+            height: 16px;
+            background: var(--text);
+            border-radius: 50%;
+            top: 2px;
+            left: 2px;
+            transition: all 0.2s ease;
+        }
+
+        .toggle.active .toggle-switch {
+            background: var(--primary);
+        }
+
+        .toggle.active .toggle-switch::after {
+            left: 22px;
+        }
+
+        .toggle-label {
+            font-size: 12px;
+            color: var(--text-muted);
+        }
+
+        .camera-container {
+            position: fixed;
+            z-index: 50;
+            border-radius: var(--radius);
+            overflow: hidden;
+            background: #000;
+            box-shadow: 0 4px 20px rgba(0,0,0,0.5);
+            transition: all 0.3s ease;
+        }
+
+        .camera-container video {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            transform: scaleX(-1);
+        }
+
+        .camera-container.top-left { top: 80px; left: 20px; }
+        .camera-container.top-right { top: 80px; right: 20px; }
+        .camera-container.bottom-left { bottom: 20px; left: 20px; }
+        .camera-container.bottom-right { bottom: 20px; right: 20px; }
+        .camera-container.center { top: 50%; left: 50%; transform: translate(-50%, -50%); }
+        .camera-container.center video { transform: scaleX(1); }
+
+        .camera-container.small { width: 160px; height: 120px; }
+        .camera-container.medium { width: 240px; height: 180px; }
+        .camera-container.large { width: 320px; height: 240px; }
+
+        .teleprompter {
+            position: fixed;
+            top: 60px;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: var(--bg-color);
+            overflow: hidden;
+        }
+
+        .teleprompter.mirrored {
+            transform: scaleX(-1);
+        }
+
+        .teleprompter-content {
+            position: absolute;
+            width: 100%;
+            padding: 50vh 40px;
+            text-align: center;
+            transition: transform 0.05s linear;
+        }
+
+        .line {
+            font-size: 32px;
+            line-height: 1.6;
+            color: var(--text-muted);
+            padding: 8px 20px;
+            transition: all 0.3s ease;
+            border-radius: var(--radius);
+            margin: 0 auto;
+            max-width: 500px;
+        }
+
+        .line.active {
+            color: var(--text);
+            background: rgba(0, 212, 170, 0.15);
+        }
+
+        .shortcuts-hint {
+            position: fixed;
+            bottom: 16px;
+            right: 16px;
+            font-size: 11px;
+            color: var(--text-muted);
+            background: var(--panel-bg);
+            padding: 8px 12px;
+            border-radius: var(--radius);
+            z-index: 50;
+        }
+
+        .shortcuts-hint kbd {
+            background: var(--secondary);
+            padding: 2px 6px;
+            border-radius: 4px;
+            margin: 0 2px;
+        }
+
+        .status {
+            font-size: 12px;
+            color: var(--text-muted);
+        }
+
+        .status .current {
+            color: var(--primary);
+            font-weight: 600;
+        }
+
+        .status-dot {
+            display: inline-block;
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: var(--text-muted);
+            margin-right: 6px;
+        }
+
+        .status-dot.recording {
+            background: #ff4757;
+            animation: blink 1s infinite;
+        }
+
+        @keyframes blink {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.3; }
+        }
+
+        select {
+            background: var(--bg-color);
+            border: 1px solid var(--secondary);
+            color: var(--text);
+            padding: 6px 10px;
+            border-radius: var(--radius);
+            font-size: 12px;
+            cursor: pointer;
+        }
+
+        select:focus {
+            outline: none;
+            border-color: var(--primary);
+        }
+
+        @media (max-width: 768px) {
+            .control-panel {
+                flex-direction: row;
+                flex-wrap: wrap;
+                align-items: center;
+                gap: 6px;
+                padding: 8px;
+                min-height: auto;
+            }
+
+            .control-group {
+                justify-content: center;
+            }
+
+            .control-group.text-input {
+                flex: 1 1 100%;
+                order: -1;
+            }
+
+            textarea {
+                height: 48px;
+                font-size: 13px;
+            }
+
+            .teleprompter {
+                top: 120px;
+            }
+
+            .line {
+                font-size: 20px;
+                padding: 4px 8px;
+                max-width: 90%;
+            }
+
+            .slider-container {
+                gap: 4px;
+            }
+
+            .slider-container label {
+                display: none;
+            }
+
+            .slider-container input[type="range"] {
+                width: 50px;
+            }
+
+            .slider-value {
+                font-size: 10px;
+                min-width: 24px;
+            }
+
+            .btn {
+                padding: 6px 10px;
+                font-size: 12px;
+            }
+
+            .shortcuts-hint {
+                display: none;
+            }
+
+            .camera-container.small { width: 100px; height: 75px; }
+            .camera-container.medium { width: 140px; height: 105px; }
+            .camera-container.large { width: 180px; height: 135px; }
+
+            .camera-container.top-left { top: 130px; left: 10px; }
+            .camera-container.top-right { top: 130px; right: 10px; }
+            .camera-container.bottom-left { bottom: 10px; left: 10px; }
+            .camera-container.bottom-right { bottom: 10px; right: 10px; }
+
+            select {
+                padding: 4px 6px;
+                font-size: 11px;
+            }
+
+            .toggle-label {
+                display: none;
+            }
+
+            .status {
+                font-size: 11px;
+            }
+        }
+
+        @media (max-width: 480px) {
+            .control-panel {
+                padding: 6px;
+            }
+
+            textarea {
+                height: 40px;
+            }
+
+            .teleprompter {
+                top: 110px;
+            }
+
+            .line {
+                font-size: 18px;
+                max-width: 90%;
+            }
+
+            .camera-container.small { width: 80px; height: 60px; }
+            .camera-container.medium { width: 110px; height: 82px; }
+            .camera-container.large { width: 140px; height: 105px; }
+
+            .camera-container.top-left { top: 115px; left: 8px; }
+            .camera-container.top-right { top: 115px; right: 8px; }
+            .camera-container.bottom-left { bottom: 8px; left: 8px; }
+            .camera-container.bottom-right { bottom: 8px; right: 8px; }
+        }
+    </style>
+</head>
+<body>
+    <div class="control-panel">
+        <div class="control-group text-input">
+            <textarea id="scriptInput" placeholder="在此输入提词内容..."></textarea>
+        </div>
+
+        <div class="control-group">
+            <button id="playBtn" class="btn primary">
+                <span id="playIcon">▶</span> 播放
+            </button>
+            <button id="resetBtn" class="btn">↺ 重置</button>
+            <button id="exportBtn" class="btn" disabled>导出</button>
+            <span class="status">
+                <span id="statusDot" class="status-dot"></span>
+                <span id="currentLine" class="current">0</span>/<span id="totalLines">0</span>
+            </span>
+        </div>
+
+        <div class="control-group">
+            <div class="slider-container">
+                <label>速度</label>
+                <input type="range" id="speedSlider" min="1" max="10" value="2">
+                <span id="speedValue" class="slider-value">2</span>
+            </div>
+        </div>
+
+        <div class="control-group">
+            <div class="slider-container">
+                <label>字号</label>
+                <input type="range" id="fontSizeSlider" min="16" max="80" value="32">
+                <span id="fontSizeValue" class="slider-value">32px</span>
+            </div>
+        </div>
+
+        <div class="control-group">
+            <div class="slider-container">
+                <label>行宽</label>
+                <input type="range" id="lineWidthSlider" min="200" max="800" value="500" step="50">
+                <span id="lineWidthValue" class="slider-value">500px</span>
+            </div>
+        </div>
+
+        <div class="control-group">
+            <div id="mirrorToggle" class="toggle">
+                <div class="toggle-switch"></div>
+                <span class="toggle-label">镜像</span>
+            </div>
+        </div>
+
+        <div class="control-group" id="cameraControls" style="display: none;">
+            <select id="cameraPosition">
+                <option value="top-left">左上</option>
+                <option value="top-right" selected>右上</option>
+                <option value="bottom-left">左下</option>
+                <option value="bottom-right">右下</option>
+                <option value="center">居中</option>
+            </select>
+            <select id="cameraSize">
+                <option value="small">小</option>
+                <option value="medium" selected>中</option>
+                <option value="large">大</option>
+            </select>
+        </div>
+    </div>
+
+    <div id="cameraContainer" class="camera-container small top-right" style="display: none;">
+        <video id="cameraVideo" autoplay playsinline muted></video>
+    </div>
+
+    <div id="teleprompter" class="teleprompter">
+        <div id="teleprompterContent" class="teleprompter-content"></div>
+    </div>
+
+    <div class="shortcuts-hint">
+        <kbd>空格</kbd> 播放/暂停 | <kbd>R</kbd> 重置 | <kbd>E</kbd> 导出 | <kbd>↑↓</kbd> 速度 | <kbd>M</kbd> 镜像
+    </div>
+
+    <script>
+        const scriptInput = document.getElementById('scriptInput');
+        const playBtn = document.getElementById('playBtn');
+        const playIcon = document.getElementById('playIcon');
+        const resetBtn = document.getElementById('resetBtn');
+        const exportBtn = document.getElementById('exportBtn');
+        const speedSlider = document.getElementById('speedSlider');
+        const speedValue = document.getElementById('speedValue');
+        const fontSizeSlider = document.getElementById('fontSizeSlider');
+        const fontSizeValue = document.getElementById('fontSizeValue');
+        const lineWidthSlider = document.getElementById('lineWidthSlider');
+        const lineWidthValue = document.getElementById('lineWidthValue');
+        const mirrorToggle = document.getElementById('mirrorToggle');
+        const cameraControls = document.getElementById('cameraControls');
+        const cameraContainer = document.getElementById('cameraContainer');
+        const cameraVideo = document.getElementById('cameraVideo');
+        const cameraPosition = document.getElementById('cameraPosition');
+        const cameraSize = document.getElementById('cameraSize');
+        const teleprompter = document.getElementById('teleprompter');
+        const teleprompterContent = document.getElementById('teleprompterContent');
+        const currentLineEl = document.getElementById('currentLine');
+        const totalLinesEl = document.getElementById('totalLines');
+        const statusDot = document.getElementById('statusDot');
+
+        let isPlaying = false;
+        let isMirrored = false;
+        let scrollPosition = 0;
+        let lines = [];
+        let currentLineIndex = 0;
+        let animationId = null;
+        let lastTime = 0;
+        let speed = 2;
+        let fontSize = 32;
+        let lineWidth = 500;
+
+        let cameraStream = null;
+        let mediaRecorder = null;
+        let recordedChunks = [];
+        let hasRecording = false;
+        let isRecording = false;
+
+        function loadFromStorage() {
+            const saved = localStorage.getItem('teleprompter_script');
+            if (saved) {
+                scriptInput.value = saved;
+                renderLines();
+            }
+        }
+
+        function saveToStorage() {
+            localStorage.setItem('teleprompter_script', scriptInput.value);
+        }
+
+        function renderLines() {
+            const text = scriptInput.value;
+            lines = text.split('\n').filter(line => line.trim());
+            teleprompterContent.innerHTML = '';
+            
+            lines.forEach((line, index) => {
+                const lineEl = document.createElement('div');
+                lineEl.className = 'line';
+                lineEl.textContent = line;
+                lineEl.style.fontSize = fontSize + 'px';
+                lineEl.style.maxWidth = lineWidth + 'px';
+                teleprompterContent.appendChild(lineEl);
+            });
+
+            totalLinesEl.textContent = lines.length;
+            updateCurrentLine();
+        }
+
+        function updateCurrentLine() {
+            const lineEls = teleprompterContent.querySelectorAll('.line');
+            lineEls.forEach((el, index) => {
+                if (index === currentLineIndex) {
+                    el.classList.add('active');
+                } else {
+                    el.classList.remove('active');
+                }
+            });
+            currentLineEl.textContent = currentLineIndex + 1;
+        }
+
+        function animate(timestamp) {
+            if (!isPlaying) return;
+
+            if (!lastTime) lastTime = timestamp;
+            const delta = timestamp - lastTime;
+            lastTime = timestamp;
+
+            const baseSpeed = 0.3;
+            const speedMultiplier = speed * baseSpeed;
+            scrollPosition += speedMultiplier * (delta / 16);
+
+            const teleprompterRect = teleprompter.getBoundingClientRect();
+            const centerY = teleprompterRect.height / 2;
+
+            const lineEls = teleprompterContent.querySelectorAll('.line');
+            if (lineEls.length > 0) {
+                let newLineIndex = currentLineIndex;
+                
+                for (let i = 0; i < lineEls.length; i++) {
+                    const lineRect = lineEls[i].getBoundingClientRect();
+                    const lineCenterY = lineRect.top + lineRect.height / 2;
+                    
+                    if (Math.abs(lineCenterY - centerY) < lineRect.height) {
+                        newLineIndex = i;
+                        break;
+                    }
+                }
+                
+                if (newLineIndex !== currentLineIndex && newLineIndex < lines.length) {
+                    currentLineIndex = newLineIndex;
+                    updateCurrentLine();
+                }
+            }
+
+            const maxScroll = teleprompterContent.offsetHeight - teleprompter.offsetHeight;
+            if (scrollPosition >= maxScroll + 100) {
+                pause();
+                return;
+            }
+
+            teleprompterContent.style.transform = `translateY(-${scrollPosition}px)`;
+            
+            animationId = requestAnimationFrame(animate);
+        }
+
+        async function initCamera() {
+            if (cameraStream) return;
+            
+            try {
+                cameraStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
+                cameraVideo.srcObject = cameraStream;
+                cameraContainer.style.display = 'block';
+                cameraControls.style.display = 'flex';
+            } catch (err) {
+                console.error('启动摄像头失败:', err);
+                alert('无法启动摄像头，请确保已授予权限');
+            }
+        }
+
+        function startRecording() {
+            if (!cameraStream) return;
+            
+            recordedChunks = [];
+
+            const mimeType = MediaRecorder.isTypeSupported('video/webm;codecs=vp9') 
+                ? 'video/webm;codecs=vp9' 
+                : 'video/webm';
+
+            mediaRecorder = new MediaRecorder(cameraStream, { mimeType });
+
+            mediaRecorder.ondataavailable = (e) => {
+                if (e.data.size > 0) {
+                    recordedChunks.push(e.data);
+                }
+            };
+
+            mediaRecorder.start(100);
+            isRecording = true;
+            hasRecording = true;
+            exportBtn.disabled = false;
+            statusDot.classList.add('recording');
+        }
+
+        function pauseRecording() {
+            if (mediaRecorder && mediaRecorder.state === 'recording') {
+                mediaRecorder.pause();
+            }
+            isRecording = false;
+            statusDot.classList.remove('recording');
+        }
+
+        function resumeRecording() {
+            if (mediaRecorder && mediaRecorder.state === 'paused') {
+                mediaRecorder.resume();
+            }
+            isRecording = true;
+            statusDot.classList.add('recording');
+        }
+
+        function stopRecording() {
+            if (mediaRecorder && mediaRecorder.state !== 'inactive') {
+                mediaRecorder.stop();
+            }
+            isRecording = false;
+            statusDot.classList.remove('recording');
+        }
+
+        function exportVideo() {
+            if (recordedChunks.length === 0) {
+                alert('没有录制内容');
+                return;
+            }
+
+            const blob = new Blob(recordedChunks, { type: 'video/webm' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `teleprompter_${Date.now()}.webm`;
+            a.click();
+            URL.revokeObjectURL(url);
+        }
+
+        async function play() {
+            if (lines.length === 0) return;
+            
+            await initCamera();
+            
+            isPlaying = true;
+            playIcon.textContent = '⏸';
+            playBtn.innerHTML = '<span>⏸</span> 暂停';
+            lastTime = 0;
+            
+            if (!isRecording && cameraStream) {
+                startRecording();
+            } else if (isRecording) {
+                resumeRecording();
+            }
+            
+            animationId = requestAnimationFrame(animate);
+        }
+
+        function pause() {
+            isPlaying = false;
+            playIcon.textContent = '▶';
+            playBtn.innerHTML = '<span>▶</span> 播放';
+            
+            if (animationId) {
+                cancelAnimationFrame(animationId);
+                animationId = null;
+            }
+            
+            if (isRecording) {
+                pauseRecording();
+            }
+        }
+
+        function togglePlay() {
+            if (isPlaying) {
+                pause();
+            } else {
+                play();
+            }
+        }
+
+        function reset() {
+            pause();
+            stopRecording();
+            
+            scrollPosition = 0;
+            currentLineIndex = 0;
+            teleprompterContent.style.transform = 'translateY(0)';
+            updateCurrentLine();
+            
+            recordedChunks = [];
+            hasRecording = false;
+            exportBtn.disabled = true;
+            
+            if (cameraStream) {
+                cameraStream.getTracks().forEach(track => track.stop());
+                cameraStream = null;
+                cameraVideo.srcObject = null;
+                cameraContainer.style.display = 'none';
+                cameraControls.style.display = 'none';
+            }
+        }
+
+        function setSpeed(value) {
+            speed = parseInt(value);
+            speedValue.textContent = speed;
+        }
+
+        function setFontSize(value) {
+            fontSize = parseInt(value);
+            fontSizeValue.textContent = fontSize + 'px';
+            const lineEls = teleprompterContent.querySelectorAll('.line');
+            lineEls.forEach(el => {
+                el.style.fontSize = fontSize + 'px';
+            });
+        }
+
+        function setLineWidth(value) {
+            lineWidth = parseInt(value);
+            lineWidthValue.textContent = lineWidth + 'px';
+            const lineEls = teleprompterContent.querySelectorAll('.line');
+            lineEls.forEach(el => {
+                el.style.maxWidth = lineWidth + 'px';
+            });
+        }
+
+        function toggleMirror() {
+            isMirrored = !isMirrored;
+            mirrorToggle.classList.toggle('active', isMirrored);
+            teleprompter.classList.toggle('mirrored', isMirrored);
+        }
+
+        function updateCameraPosition() {
+            cameraContainer.className = 'camera-container';
+            cameraContainer.classList.add(cameraSize.value);
+            cameraContainer.classList.add(cameraPosition.value);
+        }
+
+        scriptInput.addEventListener('input', () => {
+            saveToStorage();
+            renderLines();
+        });
+
+        playBtn.addEventListener('click', togglePlay);
+        resetBtn.addEventListener('click', reset);
+        exportBtn.addEventListener('click', exportVideo);
+        
+        speedSlider.addEventListener('input', (e) => setSpeed(e.target.value));
+        fontSizeSlider.addEventListener('input', (e) => setFontSize(e.target.value));
+        lineWidthSlider.addEventListener('input', (e) => setLineWidth(e.target.value));
+        mirrorToggle.addEventListener('click', toggleMirror);
+        
+        cameraPosition.addEventListener('change', updateCameraPosition);
+        cameraSize.addEventListener('change', updateCameraPosition);
+
+        document.addEventListener('keydown', (e) => {
+            if (e.target === scriptInput) return;
+
+            switch(e.key) {
+                case ' ':
+                    e.preventDefault();
+                    togglePlay();
+                    break;
+                case 'r':
+                case 'R':
+                    reset();
+                    break;
+                case 'e':
+                case 'E':
+                    exportVideo();
+                    break;
+                case 'ArrowUp':
+                    e.preventDefault();
+                    setSpeed(Math.min(10, speed + 1));
+                    speedSlider.value = speed;
+                    break;
+                case 'ArrowDown':
+                    e.preventDefault();
+                    setSpeed(Math.max(1, speed - 1));
+                    speedSlider.value = speed;
+                    break;
+                case 'm':
+                case 'M':
+                    toggleMirror();
+                    break;
+            }
+        });
+
+        loadFromStorage();
+    </script>
+</body>
+</html>
